@@ -1,15 +1,14 @@
 categories:
 
-- name: MiniJob
-  match:
-    - re: "(?i)Christian"
-    - re: "(?i)Arne"
-    - re: "(?i)Michael"
-
 - name: Ausgefallen
   match:
     - re: "(?i)Fällt"
     - re: "(?i)⛔"
+    - re: "(?i)verschoben"
+
+- name: Werkstattsitzung
+  match:
+    - re: "(?i)Werkstattsitzung"
 
 - name: Holz
   match:
@@ -27,6 +26,7 @@ categories:
   match:
   - re: "(?i)Metall"
   - re: "(?i)Tobias"
+  - re: "(?i)Blech"
 
 - name: Siebdruck
   match:
@@ -39,10 +39,10 @@ categories:
     - re: "(?i)Fahrrad"
     - re: "(?i)Ferhat"
 
-- name: Elektronik / Messer
+- name: 3D Druck
   match:
-    - re: "(?i)Nik"
-    - re: "(?i)Lars"
+    - re: "(?i)3D Druck"
+    - re: "(?i)Löt-Workshop"
 
 - name: MINT
   match:
