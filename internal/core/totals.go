@@ -38,7 +38,7 @@ type thing struct {
 	newDay *civil.Date
 }
 
-func ComputeTotals(events []*calendar.Event, categories []*Category, location *time.Location) (map[civil.Date]time.Duration, map[CategoryName]time.Duration, []*calendar.Event) {
+func ComputeTotals(events []*calendar.Event, categories []*Category, location *time.Location) (map[civil.Date]time.Duration, map[CategoryName]time.Duration, map[civil.Date]map[CategoryName]time.Duration, []*calendar.Event) {
 	moments := computeTimeline(events, location)
 	return categorizeTime(moments, categories)
 }
@@ -124,17 +124,20 @@ func stretchSpeedyMeetings(evStart, evEnd time.Time) (time.Time, time.Time) {
 	}
 }
 
-// categorizeTime returns three values. A map from civil date to time spent on it,
-// a map from category name to time spent on it, and a slice of unrecognized calendar events.
-func categorizeTime(t *timeline, categories []*Category) (map[civil.Date]time.Duration, map[CategoryName]time.Duration, []*calendar.Event) {
+// categorizeTime returns a map from civil date to time spent on it,
+// a map from category name to time spent on it,
+// a map from civil date to per-category time spent on it,
+// and a slice of unrecognized calendar events.
+func categorizeTime(t *timeline, categories []*Category) (map[civil.Date]time.Duration, map[CategoryName]time.Duration, map[civil.Date]map[CategoryName]time.Duration, []*calendar.Event) {
 	momentTimes := t.sortedMoments()
 	dayTotals := make(map[civil.Date]time.Duration)
 	categoryTotals := make(map[CategoryName]time.Duration)
+	dayCategoryTotals := make(map[civil.Date]map[CategoryName]time.Duration)
 	unrecognized := []*calendar.Event{}
 	currentTasks := newSpan(categories)
 
 	for _, momentTime := range momentTimes {
-		currentTasks.checkpoint(dayTotals, categoryTotals, momentTime)
+		currentTasks.checkpoint(dayTotals, categoryTotals, dayCategoryTotals, momentTime)
 		for _, thing := range t.thingsAt(momentTime) {
 			switch thing.what {
 			case midnight:
@@ -148,5 +151,5 @@ func categorizeTime(t *timeline, categories []*Category) (map[civil.Date]time.Du
 			}
 		}
 	}
-	return dayTotals, categoryTotals, unrecognized
+	return dayTotals, categoryTotals, dayCategoryTotals, unrecognized
 }

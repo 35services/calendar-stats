@@ -21,8 +21,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"time"
 
+	"cloud.google.com/go/civil"
 	"github.com/porridge/calendar-stats/internal/config"
 	"github.com/porridge/calendar-stats/internal/core"
 	"github.com/porridge/calendar-stats/internal/flags"
@@ -86,7 +88,7 @@ func main() {
 		log.Fatalf("Could not read config file %q: %s", *configFile, err)
 	}
 
-	unrecognized := analyzeAndPrint(events, categories, *decimalOutput)
+	unrecognized := analyzeAndPrint(events, categories, *decimalOutput, true)
 
 	if *correctionsFileName != "" {
 		err = io.SaveUnrecognized(*correctionsFileName, unrecognized)
@@ -96,8 +98,8 @@ func main() {
 	}
 }
 
-func analyzeAndPrint(events []*calendar.Event, categories []*core.Category, decimalOutput bool) []*calendar.Event {
-	dayTotals, categoryTotals, unrecognized := core.ComputeTotals(events, categories, time.Local)
+func analyzeAndPrint(events []*calendar.Event, categories []*core.Category, decimalOutput bool, weeklyCSV bool) []*calendar.Event {
+	dayTotals, categoryTotals, dayCategoryTotals, unrecognized := core.ComputeTotals(events, categories, time.Local)
 	days := ordererd.KeysOfMap(dayTotals, ordererd.CivilDates)
 	var total time.Duration
 	if len(days) > 0 {
@@ -107,6 +109,9 @@ func analyzeAndPrint(events []*calendar.Event, categories []*core.Category, deci
 		total += dayTotals[day]
 		value := formatDayTotal(decimalOutput, dayTotals[day])
 		fmt.Printf("%v: %s\n", day, value)
+	}
+	if weeklyCSV && len(days) > 0 {
+		printWeeklyCSV(days, dayTotals, categories, dayCategoryTotals)
 	}
 	if len(categories) == 0 {
 		return unrecognized
@@ -179,5 +184,86 @@ func formatDayTotal(decimalOutput bool, d time.Duration) string {
 		return fmt.Sprintf("%f", float64(d)/float64(time.Hour))
 	} else {
 		return d.String()
+	}
+}
+
+func printWeeklyCSV(days []civil.Date, dayTotals map[civil.Date]time.Duration, categories []*core.Category, dayCategoryTotals map[civil.Date]map[core.CategoryName]time.Duration) {
+	type weekKey struct {
+		year, week int
+	}
+	weekTotals := make(map[weekKey]time.Duration)
+	weekCategoryTotals := make(map[weekKey]map[core.CategoryName]time.Duration)
+	for _, day := range days {
+		t := day.In(time.Local)
+		year, week := t.ISOWeek()
+		k := weekKey{year, week}
+		weekTotals[k] += dayTotals[day]
+		if weekCategoryTotals[k] == nil {
+			weekCategoryTotals[k] = make(map[core.CategoryName]time.Duration)
+		}
+		for catName, dur := range dayCategoryTotals[day] {
+			weekCategoryTotals[k][catName] += dur
+		}
+	}
+
+	weeks := make([]weekKey, 0, len(weekTotals))
+	for k := range weekTotals {
+		weeks = append(weeks, k)
+	}
+	sort.Slice(weeks, func(i, j int) bool {
+		if weeks[i].year != weeks[j].year {
+			return weeks[i].year < weeks[j].year
+		}
+		return weeks[i].week < weeks[j].week
+	})
+
+	movingAvg := func(i, window int) float64 {
+		start := i - window + 1
+		if start < 0 {
+			start = 0
+		}
+		var sum float64
+		for j := start; j <= i; j++ {
+			sum += float64(weekTotals[weeks[j]]) / float64(time.Hour)
+		}
+		return sum / float64(i-start+1)
+	}
+
+	catMovingAvg := func(i, window int, catName core.CategoryName) float64 {
+		start := i - window + 1
+		if start < 0 {
+			start = 0
+		}
+		var sum float64
+		for j := start; j <= i; j++ {
+			sum += float64(weekCategoryTotals[weeks[j]][catName]) / float64(time.Hour)
+		}
+		return sum / float64(i-start+1)
+	}
+
+	header := "week_start,hours_per_week,3week_moving_avg,6week_moving_avg,12week_moving_avg"
+	for _, cat := range categories {
+		name := string(cat.Name)
+		if name == "" {
+			name = "uncategorized"
+		}
+		header += "," + name + "_12week_avg"
+	}
+	fmt.Println("\n" + header)
+
+	for i, wk := range weeks {
+		weekStart := isoweek.StartTime(wk.year, wk.week, time.Local)
+		hours := float64(weekTotals[wk]) / float64(time.Hour)
+		fmt.Printf("%s,%.2f,%.2f,%.2f,%.2f",
+			weekStart.Format("2006-01-02"),
+			hours,
+			movingAvg(i, 3),
+			movingAvg(i, 6),
+			movingAvg(i, 12),
+		)
+		for _, cat := range categories {
+			fmt.Printf(",%.2f", catMovingAvg(i, 12, cat.Name))
+		}
+		fmt.Println()
 	}
 }
