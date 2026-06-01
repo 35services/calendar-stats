@@ -43,6 +43,27 @@ Time spent per day:
 
 Note that it accounts correctly for overlapping events.
 
+### Weekly CSV summary
+
+After the daily breakdown, the program prints a CSV table to stdout with one row per ISO week:
+
+```
+week_start,hours_per_week,3week_moving_avg,6week_moving_avg,12week_moving_avg
+2026-05-04,18.00,18.00,13.17,10.83
+2026-05-11,15.50,16.75,14.08,11.38
+2026-05-18,18.50,17.33,14.50,12.17
+2026-05-25,29.50,21.17,17.42,14.00
+2026-06-01,4.50,17.50,17.25,13.96
+```
+
+- **`week_start`** — Monday of the ISO week
+- **`hours_per_week`** — total hours logged that week
+- **`3week_moving_avg`** — rolling average over up to 3 weeks
+- **`6week_moving_avg`** — rolling average over up to 6 weeks
+- **`12week_moving_avg`** — rolling average over up to 12 weeks
+
+This makes it easy to pipe the output into a spreadsheet or plotting tool for trend analysis.
+
 ### Time spent per category
 
 If you provide a configuration file which explains how to group events into

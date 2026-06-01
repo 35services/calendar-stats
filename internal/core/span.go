@@ -17,7 +17,7 @@ func newSpan(categories []*Category) *span {
 	return &span{categories: categories, events: make(map[*calendar.Event]CategoryName)}
 }
 
-func (s *span) checkpoint(dayTotals map[civil.Date]time.Duration, categoryTotals map[CategoryName]time.Duration, end time.Time) {
+func (s *span) checkpoint(dayTotals map[civil.Date]time.Duration, categoryTotals map[CategoryName]time.Duration, dayCategoryTotals map[civil.Date]map[CategoryName]time.Duration, end time.Time) {
 	timeSpent := end.Sub(s.start)
 	eventCount := len(s.events)
 	var timePerEvent int64
@@ -27,6 +27,13 @@ func (s *span) checkpoint(dayTotals map[civil.Date]time.Duration, categoryTotals
 	}
 	for _, categoryName := range s.events {
 		categoryTotals[categoryName] += time.Duration(timePerEvent)
+		if eventCount > 0 {
+			day := civil.DateOf(s.start)
+			if dayCategoryTotals[day] == nil {
+				dayCategoryTotals[day] = make(map[CategoryName]time.Duration)
+			}
+			dayCategoryTotals[day][categoryName] += time.Duration(timePerEvent)
+		}
 	}
 	s.start = end
 }
