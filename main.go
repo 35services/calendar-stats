@@ -60,6 +60,7 @@ func main() {
 		"If file does not exist, it will be created and fetched events will be stored there. "+
 		"Otherwise, events will be loaded from this file rather than fetched from Google Calendar.")
 	decimalOutput := flag.Bool("decimal-output", false, "If true, print daily totals as decimal fractions rather than XhYmZs Duration format.")
+	svgOutput := flag.String("svg-output", "", "If not empty, path to write an SVG chart of category hours over time.")
 	correctionsFileName := flag.String("corrections", "", "Name of file to: apply event summary corrections from at start, and save unrecognized events to at the end.")
 
 	flags.Parse(notice)
@@ -88,7 +89,7 @@ func main() {
 		log.Fatalf("Could not read config file %q: %s", *configFile, err)
 	}
 
-	unrecognized := analyzeAndPrint(events, categories, *decimalOutput, true)
+	unrecognized := analyzeAndPrint(events, categories, *decimalOutput, true, *svgOutput)
 
 	if *correctionsFileName != "" {
 		err = io.SaveUnrecognized(*correctionsFileName, unrecognized)
@@ -98,7 +99,7 @@ func main() {
 	}
 }
 
-func analyzeAndPrint(events []*calendar.Event, categories []*core.Category, decimalOutput bool, weeklyCSV bool) []*calendar.Event {
+func analyzeAndPrint(events []*calendar.Event, categories []*core.Category, decimalOutput bool, weeklyCSV bool, svgOutput string) []*calendar.Event {
 	dayTotals, categoryTotals, dayCategoryTotals, unrecognized := core.ComputeTotals(events, categories, time.Local)
 	days := ordererd.KeysOfMap(dayTotals, ordererd.CivilDates)
 	var total time.Duration
@@ -112,6 +113,14 @@ func analyzeAndPrint(events []*calendar.Event, categories []*core.Category, deci
 	}
 	if weeklyCSV && len(days) > 0 {
 		printWeeklyCSV(days, dayTotals, categories, dayCategoryTotals)
+	}
+	if svgOutput != "" && len(days) > 0 {
+		ws := aggregateWeeks(days, dayTotals, dayCategoryTotals)
+		if err := writeSVGChart(svgOutput, ws, categories); err != nil {
+			log.Printf("Failed to write SVG: %s", err)
+		} else {
+			log.Printf("SVG written to %s", svgOutput)
+		}
 	}
 	if len(categories) == 0 {
 		return unrecognized
@@ -187,10 +196,17 @@ func formatDayTotal(decimalOutput bool, d time.Duration) string {
 	}
 }
 
-func printWeeklyCSV(days []civil.Date, dayTotals map[civil.Date]time.Duration, categories []*core.Category, dayCategoryTotals map[civil.Date]map[core.CategoryName]time.Duration) {
-	type weekKey struct {
-		year, week int
-	}
+type weekKey struct {
+	year, week int
+}
+
+type weeklyStats struct {
+	weeks              []weekKey
+	weekTotals         map[weekKey]time.Duration
+	weekCategoryTotals map[weekKey]map[core.CategoryName]time.Duration
+}
+
+func aggregateWeeks(days []civil.Date, dayTotals map[civil.Date]time.Duration, dayCategoryTotals map[civil.Date]map[core.CategoryName]time.Duration) weeklyStats {
 	weekTotals := make(map[weekKey]time.Duration)
 	weekCategoryTotals := make(map[weekKey]map[core.CategoryName]time.Duration)
 	for _, day := range days {
@@ -205,7 +221,6 @@ func printWeeklyCSV(days []civil.Date, dayTotals map[civil.Date]time.Duration, c
 			weekCategoryTotals[k][catName] += dur
 		}
 	}
-
 	weeks := make([]weekKey, 0, len(weekTotals))
 	for k := range weekTotals {
 		weeks = append(weeks, k)
@@ -216,30 +231,35 @@ func printWeeklyCSV(days []civil.Date, dayTotals map[civil.Date]time.Duration, c
 		}
 		return weeks[i].week < weeks[j].week
 	})
+	return weeklyStats{weeks, weekTotals, weekCategoryTotals}
+}
 
-	movingAvg := func(i, window int) float64 {
-		start := i - window + 1
-		if start < 0 {
-			start = 0
-		}
-		var sum float64
-		for j := start; j <= i; j++ {
-			sum += float64(weekTotals[weeks[j]]) / float64(time.Hour)
-		}
-		return sum / float64(i-start+1)
+func weekMovingAvg(i, window int, ws weeklyStats) float64 {
+	start := i - window + 1
+	if start < 0 {
+		start = 0
 	}
+	var sum float64
+	for j := start; j <= i; j++ {
+		sum += float64(ws.weekTotals[ws.weeks[j]]) / float64(time.Hour)
+	}
+	return sum / float64(i-start+1)
+}
 
-	catMovingAvg := func(i, window int, catName core.CategoryName) float64 {
-		start := i - window + 1
-		if start < 0 {
-			start = 0
-		}
-		var sum float64
-		for j := start; j <= i; j++ {
-			sum += float64(weekCategoryTotals[weeks[j]][catName]) / float64(time.Hour)
-		}
-		return sum / float64(i-start+1)
+func catMovingAvg(i, window int, catName core.CategoryName, ws weeklyStats) float64 {
+	start := i - window + 1
+	if start < 0 {
+		start = 0
 	}
+	var sum float64
+	for j := start; j <= i; j++ {
+		sum += float64(ws.weekCategoryTotals[ws.weeks[j]][catName]) / float64(time.Hour)
+	}
+	return sum / float64(i-start+1)
+}
+
+func printWeeklyCSV(days []civil.Date, dayTotals map[civil.Date]time.Duration, categories []*core.Category, dayCategoryTotals map[civil.Date]map[core.CategoryName]time.Duration) {
+	ws := aggregateWeeks(days, dayTotals, dayCategoryTotals)
 
 	header := "week_start,hours_per_week,3week_moving_avg,6week_moving_avg,12week_moving_avg"
 	for _, cat := range categories {
@@ -251,18 +271,18 @@ func printWeeklyCSV(days []civil.Date, dayTotals map[civil.Date]time.Duration, c
 	}
 	fmt.Println("\n" + header)
 
-	for i, wk := range weeks {
+	for i, wk := range ws.weeks {
 		weekStart := isoweek.StartTime(wk.year, wk.week, time.Local)
-		hours := float64(weekTotals[wk]) / float64(time.Hour)
+		hours := float64(ws.weekTotals[wk]) / float64(time.Hour)
 		fmt.Printf("%s,%.2f,%.2f,%.2f,%.2f",
 			weekStart.Format("2006-01-02"),
 			hours,
-			movingAvg(i, 3),
-			movingAvg(i, 6),
-			movingAvg(i, 12),
+			weekMovingAvg(i, 3, ws),
+			weekMovingAvg(i, 6, ws),
+			weekMovingAvg(i, 12, ws),
 		)
 		for _, cat := range categories {
-			fmt.Printf(",%.2f", catMovingAvg(i, 12, cat.Name))
+			fmt.Printf(",%.2f", catMovingAvg(i, 12, cat.Name, ws))
 		}
 		fmt.Println()
 	}
