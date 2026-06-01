@@ -21,6 +21,7 @@ categories:
   - re: "(?i)Jan"
   - re: "(?i)Alex"
   - re: "(?i)Philipp"
+  - re: "(?i)Drechselworkshop"
 
 - name: Metall
   match:
@@ -38,14 +39,21 @@ categories:
   match:
     - re: "(?i)Fahrrad"
     - re: "(?i)Ferhat"
+    - re: "(?i)Lastenrad"
+    - re: "(?i)Mini Bike Fest"
+    - re: "(?i)bike"
+ 
+- name: Nähen
+  match:
+    - re: "(?i)Kleidungsreparatur"
+    - re: "(?i)MYOG"
 
 - name: 3D Druck
   match:
     - re: "(?i)3D Druck"
     - re: "(?i)Löt-Workshop"
-
-- name: MINT
-  match:
-    - re: "(?i)MINT"
-    - re: "(?i)Elektronikkurs/Nachhilfe"
+    - re: "(?i)3D- Druck"
+    - re: "(?i)CAD"
+    - re: "(?i)3D-Druck AG"
+    
 
